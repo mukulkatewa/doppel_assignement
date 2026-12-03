@@ -1,6 +1,6 @@
 # Monthly Payment Reminders for 1M Users – Mukul Katewa
 
-**Live demo:** https://doppel-reminders.vercel.app
+**Live demo:** https://doppel-reminders.vercel.app  
 **Code:** https://github.com/mukulkatewa/doppel_assignement
 
 **The idea in one line:** a user adds their monthly payments once (cook, cleaner, driver, dog-walker, rent, electricity). We remind them a few days before each due date, and the reminders stop as soon as they mark it paid.
@@ -13,17 +13,11 @@
 
 ## 1. CRUD: how data is stored and managed
 
-Four main tables:
-- **users**: name, phone, timezone, preferred reminder time, channels (push / WhatsApp / SMS)
-- **obligations**: one row per monthly payment: type (cook, rent…), amount, due day (1–31), payee name, and when to remind (e.g. 3 days before and on the day)
-- **obligation_cycles**: one row per month the user marks a payment "paid" or "skipped". No row means still pending.
-- **notifications**: every reminder we created and what happened to it (sent, failed, cancelled)
+Four tables: **users** (phone, timezone, reminder time, channels), **obligations** (one row per monthly payment: type, amount, due day 1–31, payee, which days before to remind), **obligation_cycles** (a row when a month is marked paid/skipped; no row = pending) and **notifications** (every reminder and its outcome).
 
-Key choices:
 - **One table for all payment types.** A cook's salary and the electricity bill behave the same way: an amount due on a day every month.
-- **Money is stored in paise (integers)**, never decimals, so there are no rounding errors.
-- **Soft delete.** A deleted payment keeps its history, and its reminders stop immediately.
-- **Version number on each row**, so if the user edits on two phones at once, the second save is rejected rather than silently overwriting the first.
+- **Money in paise (integers)**, never decimals. **Soft delete** keeps history.
+- **A version number on each row**, so if the same payment is edited on two phones, the older save is rejected rather than overwriting the newer one.
 
 ## 2. APIs and the reason for each
 
@@ -45,9 +39,9 @@ Every request is scoped to the logged-in user (phone OTP → JWT). Asking for so
 - **Postgres** (AWS RDS / Neon): the data is relational, and I need transactions, so "send this reminder" and "set the next reminder time" happen together or not at all. 5M rows is easy.
 - **Queue: AWS SQS + dead-letter queue**: absorbs the 9 AM spike of ~2M messages, so senders work through it at a steady rate. It has built-in retries and keeps failed messages for inspection. Kafka would be overkill here.
 - **Redis**: rate limiting, OTPs, and per-vendor send limits.
-- **Notification vendors:** FCM for push (free), the WhatsApp Business API through Gupshup or Meta (Indian users actually read WhatsApp), MSG91 for SMS (handles India's DLT rules), SES for email.
-- **Containers (ECS/Kubernetes)**: API, scheduler and senders scale separately. Senders scale up when the queue grows.
-- **Monitoring:** Grafana/Datadog and Sentry. The most important alert is "reminders are running late".
+- **Vendors:** FCM push (free) → WhatsApp via Gupshup/Meta (Indians read WhatsApp) → MSG91 SMS (handles India's DLT rules).
+- **Containers (ECS/K8s)**: API, scheduler and senders scale separately. Senders scale with the queue.
+- **Monitoring:** Grafana + Sentry. The key alert is "reminders are running late".
 - **Demo:** Vercel + Neon Postgres + Vercel Schedules, running the same code.
 
 ## 4. How the scheduling works
@@ -64,42 +58,21 @@ Every 30 seconds the scheduler:
 
 **Senders** take reminders from the queue, **re-check the database right before sending** (in case the user just paid, paused or deleted), and then send.
 
-**Date edge cases handled:**
-- Due on the 31st → the 28th/29th in February.
-- 9 AM means 9 AM in the **user's** timezone, including daylight-saving changes.
-- "3 days before the 1st" fires on the 28th/29th/30th of the previous month.
-- A reminder more than 6 hours late is marked "missed" instead of sent.
+**Date edge cases:** the 31st becomes the 28th/29th in February. 9 AM is in the **user's** timezone, including daylight saving. "3 days before the 1st" fires in the previous month. A reminder more than 6 hours late is marked "missed", not sent.
 
-**For the 9 AM spike:**
-- Spread sends over 9:00–9:30, which works out to ~1,100 messages per second.
-- Merge a user's reminders into **one daily message**, which is about 3× fewer messages and costs less.
+**The 9 AM spike:** spread sends over 9:00–9:30 (~1,100 messages/sec), and merge a user's reminders into **one daily message** (about 3× fewer, and cheaper).
 
 ## 5. Validations and error handling
 
-**Input checks (on every API):**
-- Amount must be a positive number under a sane maximum.
-- Due day 1–31, at most 3 reminder days, each 0–7.
-- Payment type must be from the allowed list.
-- Phone in international format, and a valid timezone.
-- Unknown fields are rejected.
-- Max 50 payments per user.
+**Input checks on every API:** the amount must be positive and under a sane cap. Due day 1–31. At most 3 reminder days, each 0–7. The payment type must be from the allowed list. Phone in international format, with a valid timezone. Unknown fields are rejected. Max 50 payments per user.
 
-**One clear error format everywhere:** `{ code, message, details per field, request_id }`. Status codes:
-- **400** bad input
-- **401** not logged in
-- **404** not found
-- **409** duplicate
-- **412** edited elsewhere
-- **422** limit reached
-- **503** database busy, with a hint to retry
-
-The user never sees a stack trace, and support can trace any problem by its request_id.
+**One error format everywhere:** `{ code, message, details per field, request_id }`, with clear status codes: **400** bad input, **401** not logged in, **404** not found, **409** duplicate, **412** edited elsewhere, **422** limit reached, **503** database busy (retry). The user never sees a stack trace, and the request_id lets support trace any problem.
 
 **Delivery failures:**
-- Temporary vendor errors are retried with growing gaps (30s, 1m, 2m…), up to 5 tries.
+- Temporary vendor errors are retried with growing gaps (30s, 1m, 2m…), up to 5 times.
 - If push fails, it **falls back to WhatsApp, then SMS**.
 - Permanent failures go to the **dead-letter queue** for alerts and replay.
-- If a sender crashes mid-send, its claim expires and another sender takes over.
+- If a sender crashes, its claim expires and another sender picks the reminder up.
 
 ---
 
