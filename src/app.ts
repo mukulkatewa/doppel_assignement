@@ -99,6 +99,14 @@ export function buildApp(pool: Pool, opts: AppOptions = {}): FastifyInstance {
     if (err.code === '23505') {
       return reply.status(409).send({ error: { code: 'CONFLICT', message: 'Resource already exists', request_id: requestId } });
     }
+    // Database unreachable / timing out => 503 so clients know to retry, never a hang.
+    if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', '57P01', '57014'].includes(err.code) ||
+        /timeout|Connection terminated/i.test(String(err.message))) {
+      req.log.error({ err }, 'database unavailable');
+      return reply.status(503).header('retry-after', '5').send({
+        error: { code: 'SERVICE_UNAVAILABLE', message: 'Database is temporarily unavailable. Try again in a few seconds.', request_id: requestId },
+      });
+    }
     if (typeof err.statusCode === 'number' && err.statusCode < 500) {
       // Fastify-level client errors: malformed JSON, wrong content-type, body too large...
       return reply.status(err.statusCode).send({ error: { code: 'BAD_REQUEST', message: err.message, request_id: requestId } });
