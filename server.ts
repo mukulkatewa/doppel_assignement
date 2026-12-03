@@ -14,4 +14,6 @@ app.get('/', (_req, reply) => {
   return reply.type('text/html; charset=utf-8').header('cache-control', 'public, max-age=60').send(indexHtml);
 });
 
-await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });
+// Not awaited on purpose: Vercel's Fastify shim intercepts listen(); awaiting it at module
+// top level deadlocks module initialisation (requests hang with no response).
+void app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });
