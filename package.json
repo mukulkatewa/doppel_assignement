@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@vercel/schedules": "^0.0.3",
     "fastify": "^5.12.8",
     "luxon": "^3.7.2",
     "pg": "^8.23.1",

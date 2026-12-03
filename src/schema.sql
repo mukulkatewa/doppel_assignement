@@ -84,3 +84,7 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   created_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, key)
 );
+
+-- v2: keep the exact text we delivered (support/debugging + in-app inbox).
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS message text;
+CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications (user_id, scheduled_for DESC);

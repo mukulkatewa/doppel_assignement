@@ -20,7 +20,8 @@ export interface SchedulerResult { claimed: number; queued: number; missed: numb
  * 3. Roll next_fire_at forward to the following reminder. All in ONE transaction:
  *    either both happen or neither does.
  */
-export async function runSchedulerTick(pool: Pool, now = new Date(), batchSize = 500): Promise<SchedulerResult> {
+/** userId scopes a tick to one user — used only by the demo "time travel" endpoint. */
+export async function runSchedulerTick(pool: Pool, now = new Date(), batchSize = 500, userId?: string): Promise<SchedulerResult> {
   const total: SchedulerResult = { claimed: 0, queued: 0, missed: 0, skippedPaid: 0 };
   for (;;) {
     const r = await tx(pool, async (c) => {
@@ -32,10 +33,11 @@ export async function runSchedulerTick(pool: Pool, now = new Date(), batchSize =
          JOIN users u ON u.id = o.user_id
          LEFT JOIN obligation_cycles cy ON cy.obligation_id = o.id AND cy.cycle = o.next_cycle
          WHERE o.active AND o.deleted_at IS NULL AND o.next_fire_at <= $1
+           AND ($3::uuid IS NULL OR o.user_id = $3)
          ORDER BY o.next_fire_at
          LIMIT $2
          FOR UPDATE OF o SKIP LOCKED`,
-        [now, batchSize],
+        [now, batchSize, userId ?? null],
       );
       res.claimed = rows.length;
       for (const o of rows) {
@@ -68,13 +70,13 @@ export async function runSchedulerTick(pool: Pool, now = new Date(), batchSize =
 export interface WorkerResult { sent: number; retried: number; failed: number; cancelled: number }
 
 const formatINR = (minor: number) =>
-  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(minor / 100);
+  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(minor / 100);
 
 /**
  * WORKER TICK — claims ready notifications with a lease, re-checks state, sends, records outcome.
  * In production the queue is SQS; here the notifications table doubles as the queue (outbox pattern).
  */
-export async function runWorkerTick(pool: Pool, provider: Provider, now = new Date(), batchSize = 100): Promise<WorkerResult> {
+export async function runWorkerTick(pool: Pool, provider: Provider, now = new Date(), batchSize = 100, userId?: string): Promise<WorkerResult> {
   const res: WorkerResult = { sent: 0, retried: 0, failed: 0, cancelled: 0 };
   // Claim with a lease: if this worker dies mid-send, lease expires and another worker picks it up.
   const { rows: claimed } = await pool.query(
@@ -82,10 +84,11 @@ export async function runWorkerTick(pool: Pool, provider: Provider, now = new Da
        attempts = attempts + 1
      WHERE id IN (
        SELECT id FROM notifications
-       WHERE (status = 'queued' AND next_attempt_at <= $1) OR (status = 'processing' AND lease_until < $1)
+       WHERE ((status = 'queued' AND next_attempt_at <= $1) OR (status = 'processing' AND lease_until < $1))
+         AND ($4::uuid IS NULL OR user_id = $4)
        ORDER BY next_attempt_at LIMIT $2 FOR UPDATE SKIP LOCKED)
      RETURNING *`,
-    [now, batchSize, LEASE_SECONDS],
+    [now, batchSize, LEASE_SECONDS, userId ?? null],
   );
 
   for (const n of claimed) {
@@ -124,7 +127,7 @@ export async function runWorkerTick(pool: Pool, provider: Provider, now = new Da
     }
 
     if (sentOn) {
-      await pool.query(`UPDATE notifications SET status='sent', channel=$2, sent_at=$3, lease_until=NULL, last_error=NULL WHERE id=$1`, [n.id, sentOn, now]);
+      await pool.query(`UPDATE notifications SET status='sent', channel=$2, sent_at=$3, lease_until=NULL, last_error=NULL, message=$4 WHERE id=$1`, [n.id, sentOn, now, text]);
       res.sent++;
       continue;
     }

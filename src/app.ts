@@ -4,6 +4,8 @@ import type { Pool } from './db.js';
 import { tx } from './db.js';
 import { AppError, notFound, unauthorized } from './errors.js';
 import { computeNextFire, currentCycle, dueDateOfCycle } from './schedule.js';
+import { runSchedulerTick, runWorkerTick } from './jobs.js';
+import { ConsoleProvider, type Provider } from './provider.js';
 import {
   categoryOf,
   createObligationSchema,
@@ -54,7 +56,25 @@ function decodeCursor(cursor: string): [string, string] {
   return [ts, id];
 }
 
-export function buildApp(pool: Pool, opts: { now?: () => Date; logger?: boolean } = {}): FastifyInstance {
+export interface AppOptions {
+  now?: () => Date;
+  logger?: boolean;
+  /** Enables /v1/demo/* (one-click demo account + time travel). On for the public demo. */
+  demo?: boolean;
+  provider?: Provider;
+}
+
+const DEMO_SEED = [
+  { kind: 'cook', label: 'Cook salary', payee_name: 'Ramesh', amount_minor: 800000, due_day: 1, remind_offsets: [3, 0] },
+  { kind: 'cleaner', label: 'Cleaner salary', payee_name: 'Sunita', amount_minor: 450000, due_day: 1, remind_offsets: [3, 0] },
+  { kind: 'driver', label: 'Driver salary', payee_name: 'Vikram', amount_minor: 1800000, due_day: 5, remind_offsets: [2, 0] },
+  { kind: 'dog_walker', label: 'Dog walker', payee_name: 'Arjun', amount_minor: 300000, due_day: 7, remind_offsets: [1] },
+  { kind: 'rent', label: 'House rent', payee_name: 'Mr. Sharma (landlord)', amount_minor: 3500000, due_day: 3, remind_offsets: [5, 1, 0] },
+  { kind: 'electricity', label: 'Electricity bill', payee_name: 'BESCOM', amount_minor: 280000, due_day: 15, remind_offsets: [3, 0] },
+] as const;
+
+export function buildApp(pool: Pool, opts: AppOptions = {}): FastifyInstance {
+  const provider = opts.provider ?? new ConsoleProvider(0);
   const now = opts.now ?? (() => new Date());
   const app = Fastify({ logger: opts.logger ?? false, genReqId: () => crypto.randomUUID() });
 
@@ -356,6 +376,59 @@ export function buildApp(pool: Pool, opts: { now?: () => Date; logger?: boolean 
     );
     return { data: rows };
   });
+
+  // ---------- inbox: every reminder we sent this user ----------
+  app.get('/v1/notifications', async (req) => {
+    const user = await authUser(req);
+    const { rows } = await pool.query(
+      `SELECT n.id, n.obligation_id, o.label, o.kind, n.cycle, n.offset_days, n.scheduled_for, n.status,
+              n.attempts, n.channel, n.message, n.last_error, n.sent_at
+       FROM notifications n JOIN obligations o ON o.id = n.obligation_id
+       WHERE n.user_id = $1 ORDER BY n.scheduled_for DESC, n.created_at DESC LIMIT 100`,
+      [user.id],
+    );
+    return { data: rows };
+  });
+
+  if (opts.demo) {
+    // One click => a fresh account pre-filled with the 6 typical monthly payments.
+    app.post('/v1/demo/session', async (req, reply) => {
+      const body = z.strictObject({ timezone: z.string().optional() }).optional().parse(req.body ?? undefined);
+      const tz = body?.timezone && createUserSchema.shape.timezone.safeParse(body.timezone).success ? body.timezone : 'Asia/Kolkata';
+      const phone = '+9190' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
+      const user = await tx(pool, async (c) => {
+        const { rows } = await c.query(
+          `INSERT INTO users (name, phone, timezone, remind_hour, channels) VALUES ('Demo user', $1, $2, 9, '{push,whatsapp}') RETURNING *`,
+          [phone, tz],
+        );
+        const u: UserRow = rows[0];
+        for (const o of DEMO_SEED) {
+          const n = nextFireColumns({ due_day: o.due_day, remind_offsets: [...o.remind_offsets], active: true }, u, now());
+          await c.query(
+            `INSERT INTO obligations (user_id, kind, category, label, payee_name, amount_minor, due_day, remind_offsets,
+               next_fire_at, next_cycle, next_offset) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+            [u.id, o.kind, categoryOf(o.kind), o.label, o.payee_name, o.amount_minor, o.due_day, [...o.remind_offsets],
+             n.next_fire_at, n.next_cycle, n.next_offset],
+          );
+        }
+        return u;
+      });
+      return reply.status(201).send(toUser(user));
+    });
+
+    // "Time travel": run the REAL scheduler + worker as if it were `at`, scoped to this user only,
+    // so a reviewer can see reminders fire without waiting for the 1st of the month.
+    app.post('/v1/demo/tick', async (req) => {
+      const user = await authUser(req);
+      const body = z.strictObject({ at: z.iso.datetime({ offset: true }) }).parse(req.body);
+      const at = new Date(body.at);
+      const max = now().getTime() + 400 * 86_400_000;
+      if (at.getTime() > max) throw new AppError(400, 'OUT_OF_RANGE', 'at must be within ~13 months from now');
+      const scheduler = await runSchedulerTick(pool, at, 500, user.id);
+      const worker = await runWorkerTick(pool, provider, at, 100, user.id);
+      return { at, scheduler, worker };
+    });
+  }
 
   return app;
 }

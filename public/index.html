@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paydays – monthly payment reminders</title>
+<meta name="description" content="Reminders for your cook, cleaner, driver, dog-walker, rent and electricity. Live demo of a reminder system designed for 1M users.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%2322306B%22/%3E%3Ctext x=%2216%22 y=%2223%22 font-size=%2219%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22sans-serif%22 font-weight=%22700%22%3E%E2%82%B9%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #22306B;
+    --ink-soft: #4A5689;
+    --muted: #6B7391;
+    --paper: #F6F7FB;
+    --card: #FFFFFF;
+    --line: #DCE0EE;
+    --marigold: #E9A100;
+    --marigold-bg: #FFF4D6;
+    --leaf: #2F7D55;
+    --leaf-bg: #E3F3EA;
+    --brick: #B8432F;
+    --brick-bg: #FBE6E1;
+    --radius-lg: 18px;
+    --radius-sm: 8px;
+    font-family: 'Schibsted Grotesk', system-ui, sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; line-height: 1.5; font-size: 15px; }
+  .num { font-variant-numeric: proportional-nums; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--marigold); outline-offset: 2px; }
+  a { color: var(--ink); }
+
+  /* ---------- top bar ---------- */
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+         padding: 18px clamp(16px, 4vw, 40px); }
+  .brand { font-weight: 800; font-size: 20px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+  .brand-mark { width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: var(--paper);
+                display: grid; place-items: center; font-size: 15px; }
+  .bar-links { display: flex; gap: 18px; align-items: center; font-size: 14px; color: var(--muted); }
+  .bar-links a { color: var(--ink-soft); text-decoration: none; }
+  .bar-links a:hover { text-decoration: underline; }
+
+  main { padding: 0 clamp(16px, 4vw, 40px) 64px; max-width: 1280px; margin: 0 auto; }
+
+  /* ---------- month header + ribbon (the one bold element) ---------- */
+  .month-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap;
+                margin: 18px 0 20px; }
+  .month-title { display: flex; align-items: baseline; gap: 14px; }
+  .month-title h1 { font-size: clamp(44px, 7vw, 76px); line-height: 0.95; margin: 0; font-weight: 800; letter-spacing: -0.045em; }
+  .month-title .year { font-size: 22px; color: var(--muted); font-weight: 500; }
+  .month-nav { display: flex; gap: 6px; }
+  .icon-btn { width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--card);
+              cursor: pointer; font-size: 18px; display: grid; place-items: center; }
+  .icon-btn:hover { border-color: var(--ink); }
+  .totals { display: flex; gap: 28px; }
+  .total b { display: block; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+  .total span { font-size: 13px; color: var(--muted); }
+
+  .ribbon { position: relative; background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius-lg);
+            padding: 14px 14px 10px; overflow-x: auto; }
+  .ribbon-grid { display: grid; grid-template-columns: repeat(var(--days), minmax(26px, 1fr)); min-width: 760px; }
+  .day { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 104px; position: relative;
+         border-left: 1px dashed transparent; }
+  .day.today { background: linear-gradient(var(--marigold-bg), transparent); border-radius: 10px; }
+  .day-n { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .day.weekend .day-n { color: #A3A9C2; }
+  .day.today .day-n { color: var(--ink); background: var(--marigold); border-radius: 99px; padding: 0 7px; }
+  .token { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700;
+           border: 2px solid currentColor; background: var(--card); cursor: default; }
+  .token.pending { color: var(--marigold); }
+  .token.paid { color: var(--leaf); background: var(--leaf-bg); }
+  .token.overdue { color: var(--brick); background: var(--brick-bg); }
+  .token.skipped, .token.not_tracked { color: #A3A9C2; }
+  .ribbon-legend { display: flex; gap: 18px; font-size: 12.5px; color: var(--muted); margin-top: 6px; padding-left: 4px; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+
+  /* ---------- layout ---------- */
+  .cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 28px; margin-top: 28px; align-items: start; }
+  @media (max-width: 960px) { .cols { grid-template-columns: 1fr; } }
+  h2 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px; }
+  .hint { color: var(--muted); font-size: 13.5px; margin: 2px 0 0; }
+
+  /* ---------- ledger ---------- */
+  .ledger { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .group-label { padding: 12px 18px 6px; font-size: 13px; color: var(--muted); font-weight: 600; background: var(--paper); border-top: 1px solid var(--line); }
+  .group-label:first-child { border-top: 0; }
+  .row { display: grid; grid-template-columns: 40px 1fr auto auto; gap: 14px; align-items: center; padding: 14px 18px;
+         border-top: 1px solid var(--line); }
+  .group-label + .row { border-top: 0; }
+  .avatar { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; background: var(--paper); }
+  .row-title { font-weight: 600; }
+  .row-sub { font-size: 13px; color: var(--muted); }
+  .row-amt { text-align: right; font-weight: 700; font-size: 16px; }
+  .row-amt small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); }
+  .row-actions { display: flex; gap: 6px; align-items: center; }
+  .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 99px; white-space: nowrap; }
+  .pill.pending { background: var(--marigold-bg); color: #8A5F00; }
+  .pill.paid { background: var(--leaf-bg); color: var(--leaf); }
+  .pill.overdue { background: var(--brick-bg); color: var(--brick); }
+  .pill.skipped, .pill.not_tracked { background: #EEF0F6; color: var(--muted); }
+  @media (max-width: 620px) {
+    .row { grid-template-columns: 40px 1fr auto; }
+    .row-actions { grid-column: 2 / -1; }
+  }
+
+  .btn { border: 1.5px solid var(--ink); background: var(--ink); color: #fff; border-radius: 99px; padding: 8px 16px;
+         font-weight: 600; cursor: pointer; font-size: 14px; white-space: nowrap; }
+  .btn:hover { background: #18234F; }
+  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn.ghost:hover { border-color: var(--ink); }
+  .btn.small { padding: 5px 12px; font-size: 13px; }
+  .btn.paid-btn { background: var(--leaf); border-color: var(--leaf); }
+  .btn:disabled { opacity: .5; cursor: progress; }
+  .link-btn { background: none; border: 0; padding: 4px; cursor: pointer; color: var(--muted); font-size: 13px; text-decoration: underline; }
+  .link-btn:hover { color: var(--ink); }
+
+  /* ---------- side panel ---------- */
+  .panel { background: var(--ink); color: #E8EBF7; border-radius: var(--radius-lg); padding: 20px; }
+  .panel h2 { color: #fff; }
+  .panel .hint { color: #AEB5D6; }
+  .clock { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 14px 0 2px; color: #fff; }
+  .clock-sub { font-size: 13px; color: #AEB5D6; }
+  .panel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .panel .btn { background: var(--marigold); border-color: var(--marigold); color: #1E1A0B; }
+  .panel .btn.ghost { background: transparent; color: #E8EBF7; border-color: #4A5689; }
+  .panel .btn.ghost:hover { border-color: #E8EBF7; }
+  .panel input[type=datetime-local] { background: #2D3B7A; border: 1.5px solid #4A5689; color: #fff; border-radius: 10px; padding: 7px 10px; color-scheme: dark; }
+  .tick-log { margin-top: 14px; font-size: 13px; color: #C9CEE6; min-height: 20px; }
+
+  .inbox { margin-top: 22px; }
+  .notif { background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+  .notif-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); gap: 8px; }
+  .notif-app { font-weight: 700; color: var(--ink); }
+  .notif-msg { margin-top: 4px; font-size: 14px; }
+  .notif.cancelled .notif-msg, .notif.missed .notif-msg { color: var(--muted); }
+  .empty { padding: 26px 18px; text-align: center; color: var(--muted); font-size: 14px; }
+
+  /* ---------- welcome ---------- */
+  .welcome { max-width: 760px; margin: 8vh auto 0; }
+  .welcome h1 { font-size: clamp(38px, 6vw, 64px); line-height: 1.02; letter-spacing: -0.04em; margin: 0 0 18px; font-weight: 800; }
+  .welcome p { font-size: 18px; color: var(--ink-soft); max-width: 60ch; }
+  .welcome .btn { font-size: 16px; padding: 12px 22px; margin-top: 10px; }
+  .welcome-list { margin: 28px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; color: var(--ink-soft); }
+  .welcome-list li { padding-left: 22px; position: relative; }
+  .welcome-list li::before { content: ''; position: absolute; left: 0; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--marigold); }
+
+  /* ---------- dialog ---------- */
+  dialog { border: 0; border-radius: var(--radius-lg); padding: 0; width: min(520px, 94vw); color: var(--ink); }
+  dialog::backdrop { background: rgba(20, 28, 64, .45); }
+  .dlg { padding: 22px; }
+  .dlg h2 { margin-bottom: 14px; }
+  .field { display: grid; gap: 4px; margin-bottom: 12px; }
+  .field label { font-size: 13px; font-weight: 600; }
+  .field input, .field select { border: 1.5px solid var(--line); border-radius: 10px; padding: 9px 11px; background: #fff; width: 100%; }
+  .field input:focus, .field select:focus { border-color: var(--ink); outline: none; }
+  .field.invalid input, .field.invalid select { border-color: var(--brick); }
+  .err { color: var(--brick); font-size: 12.5px; min-height: 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .offsets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1.5px solid var(--line); border-radius: 99px; padding: 4px 11px; font-size: 13px; cursor: pointer; user-select: none; }
+  .chip input { position: absolute; opacity: 0; pointer-events: none; }
+  .chip:has(input:checked) { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .chip:has(input:focus-visible) { outline: 3px solid var(--marigold); }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+  /* ---------- toast ---------- */
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0;
+           background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 12px; font-size: 14px; max-width: 92vw;
+           transition: opacity .2s, transform .2s; pointer-events: none; z-index: 10; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.error { background: var(--brick); }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">₹</span>Paydays</div>
+  <nav class="bar-links">
+    <a href="https://github.com/mukulkatewa/doppel_assignement/blob/main/DESIGN.md" target="_blank" rel="noopener">How it's built</a>
+    <a href="https://github.com/mukulkatewa/doppel_assignement" target="_blank" rel="noopener">GitHub</a>
+    <button class="link-btn" id="reset" hidden>Start over</button>
+  </nav>
+</header>
+
+<main id="app"></main>
+
+<dialog id="dlg">
+  <form class="dlg" id="form" novalidate>
+    <h2 id="dlg-title">Add a payment</h2>
+    <div class="two">
+      <div class="field"><label for="f-kind">What is it</label>
+        <select id="f-kind" name="kind">
+          <option value="cook">Cook</option><option value="cleaner">Cleaner</option><option value="driver">Driver</option>
+          <option value="dog_walker">Dog walker</option><option value="rent">Rent</option><option value="electricity">Electricity</option>
+          <option value="other">Something else</option>
+        </select><div class="err" data-for="kind"></div></div>
+      <div class="field"><label for="f-label">Name it</label>
+        <input id="f-label" name="label" maxlength="60" placeholder="Cook salary"><div class="err" data-for="label"></div></div>
+    </div>
+    <div class="field"><label for="f-payee">Paid to (optional)</label>
+      <input id="f-payee" name="payee_name" maxlength="80" placeholder="Ramesh"><div class="err" data-for="payee_name"></div></div>
+    <div class="two">
+      <div class="field"><label for="f-amount">Amount (₹)</label>
+        <input id="f-amount" name="amount" inputmode="decimal" placeholder="8000"><div class="err" data-for="amount_minor"></div></div>
+      <div class="field"><label for="f-day">Due on day</label>
+        <input id="f-day" name="due_day" type="number" min="1" max="31" placeholder="1"><div class="err" data-for="due_day"></div></div>
+    </div>
+    <div class="field"><label>Remind me</label>
+      <div class="offsets" id="f-offsets"></div><div class="err" data-for="remind_offsets"></div></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn ghost" id="dlg-cancel">Cancel</button>
+      <button type="submit" class="btn" id="dlg-save">Save payment</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const KIND = {
+  cook: { icon: '🍳', name: 'Cook' }, cleaner: { icon: '🧹', name: 'Cleaner' }, driver: { icon: '🚗', name: 'Driver' },
+  dog_walker: { icon: '🐕', name: 'Dog walker' }, rent: { icon: '🏠', name: 'Rent' },
+  electricity: { icon: '⚡', name: 'Electricity' }, other: { icon: '📌', name: 'Other' },
+};
+const STATUS_TEXT = { pending: 'Due', paid: 'Paid', overdue: 'Overdue', skipped: 'Skipped', not_tracked: 'Added after due date' };
+const NOTIF_TEXT = { sent: 'Delivered', cancelled: 'Cancelled – already paid', missed: 'Missed – too late to be useful',
+  failed: 'Failed after retries', queued: 'Queued', processing: 'Sending' };
+const OFFSET_CHOICES = [7, 5, 3, 2, 1, 0];
+
+const state = { userId: localStorage.getItem('paydays.user'), user: null, month: null, cycles: null,
+  obligations: [], notifications: [], simNow: null, editing: null };
+
+const $ = (s, el = document) => el.querySelector(s);
+const rupees = (minor) => '₹' + (minor / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let toastTimer;
+function toast(msg, error = false) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (error ? ' error' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = 'toast'), error ? 6000 : 2800);
+}
+
+class ApiError extends Error { constructor(status, body) { super(body?.error?.message || 'Request failed'); this.status = status; this.body = body; } }
+async function api(method, path, body, headers = {}) {
+  const res = await fetch(path, {
+    method,
+    headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+               ...(state.userId ? { 'x-user-id': state.userId } : {}), ...headers },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401 && state.userId) { localStorage.removeItem('paydays.user'); state.userId = null; render(); }
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+const failMsg = (e) => e instanceof ApiError
+  ? `${e.message}${e.body?.error?.request_id ? ` (ref ${e.body.error.request_id.slice(0, 8)})` : ''}`
+  : 'Network error. Check your connection and try again.';
+
+// ---------- dates in the user's timezone ----------
+const tz = () => state.user?.timezone || 'Asia/Kolkata';
+function partsIn(date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz(), year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(date).map((x) => [x.type, x.value]));
+  return { y: +p.year, m: +p.month, d: +p.day, hh: p.hour === '24' ? '00' : p.hour, mm: p.minute };
+}
+const monthKey = (date) => { const p = partsIn(date); return `${p.y}-${String(p.m).padStart(2, '0')}`; };
+const fmtDateTime = (date) => new Intl.DateTimeFormat('en-IN', { timeZone: tz(), weekday: 'short', day: 'numeric', month: 'short',
+  hour: 'numeric', minute: '2-digit' }).format(date);
+const fmtShort = (iso) => new Intl.DateTimeFormat('en-IN', { timeZone: tz(), day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+function shiftMonth(key, delta) {
+  let [y, m] = key.split('-').map(Number); m += delta;
+  while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; }
+  return `${y}-${String(m).padStart(2, '0')}`;
+}
+
+// ---------- data ----------
+async function loadAll() {
+  const [me, obs, cyc, notifs] = await Promise.all([
+    api('GET', '/v1/me'), api('GET', '/v1/obligations?limit=100'),
+    api('GET', `/v1/cycles?month=${state.month}`), api('GET', '/v1/notifications'),
+  ]);
+  state.user = me; state.obligations = obs.data; state.cycles = cyc; state.notifications = notifs.data;
+}
+async function refresh() {
+  try { await loadAll(); render(); } catch (e) { toast(failMsg(e), true); }
+}
+
+// ---------- render ----------
+function render() {
+  $('#reset').hidden = !state.userId;
+  if (!state.userId) return renderWelcome();
+  if (!state.cycles) { $('#app').innerHTML = '<p class="empty">Loading your payments…</p>'; return; }
+  renderDashboard();
+}
+
+function renderWelcome() {
+  $('#app').innerHTML = `
+    <section class="welcome">
+      <h1>Never forget to pay the people who keep your home running.</h1>
+      <p>Paydays reminds you before your cook, cleaner, driver and dog-walker's salaries are due, and before rent and electricity bills. Mark a payment as paid and the reminders stop.</p>
+      <button class="btn" id="start">Try it with sample payments</button>
+      <ul class="welcome-list">
+        <li>You get a demo household with six monthly payments already set up.</li>
+        <li>Use <b>time travel</b> to jump to the next reminder and watch the real scheduler send it.</li>
+        <li>Everything runs on the production API, built to handle 1M users.</li>
+      </ul>
+    </section>`;
+  $('#start').onclick = async (ev) => {
+    ev.target.disabled = true; ev.target.textContent = 'Setting up your household…';
+    try {
+      const u = await api('POST', '/v1/demo/session', { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      state.userId = u.id; localStorage.setItem('paydays.user', u.id); state.user = u;
+      state.simNow = new Date(); state.month = monthKey(state.simNow);
+      await refresh();
+    } catch (e) { toast(failMsg(e), true); ev.target.disabled = false; ev.target.textContent = 'Try it with sample payments'; }
+  };
+}
+
+function renderDashboard() {
+  const c = state.cycles;
+  const [y, m] = state.month.split('-').map(Number);
+  const daysIn = new Date(y, m, 0).getDate();
+  const monthName = new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'long' });
+  const simParts = partsIn(state.simNow);
+  const todayDay = simParts.y === y && simParts.m === m ? simParts.d : null;
+
+  const byDay = {};
+  for (const it of c.items) { const d = +it.due_date.slice(8, 10); (byDay[d] ||= []).push(it); }
+  const ribbon = Array.from({ length: daysIn }, (_, i) => {
+    const d = i + 1; const dow = new Date(y, m - 1, d).getDay();
+    const toks = (byDay[d] || []).map((it) => `<span class="token ${it.status}" title="${esc(it.label)} – ${rupees(it.amount_minor)} – ${STATUS_TEXT[it.status]}">${esc(it.label[0])}</span>`).join('');
+    return `<div class="day ${dow === 0 || dow === 6 ? 'weekend' : ''} ${d === todayDay ? 'today' : ''}"><span class="day-n">${d}</span>${toks}</div>`;
+  }).join('');
+
+  const obById = Object.fromEntries(state.obligations.map((o) => [o.id, o]));
+  const groups = [['salary', 'Staff salaries'], ['bill', 'Bills'], ['other', 'Other']];
+  const ledgerRows = groups.map(([cat, title]) => {
+    const items = c.items.filter((i) => i.category === cat);
+    if (!items.length) return '';
+    return `<div class="group-label">${title}</div>` + items.map((it) => {
+      const ob = obById[it.obligation_id];
+      const isPaid = it.status === 'paid' || it.status === 'skipped';
+      const due = new Date(it.due_date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      const next = ob?.next_reminder ? `Next reminder ${fmtShort(ob.next_reminder.at)}` : 'Reminders paused';
+      return `<div class="row">
+        <div class="avatar" aria-hidden="true">${KIND[it.kind]?.icon || '📌'}</div>
+        <div><div class="row-title">${esc(it.label)}${ob?.payee_name ? ` <span class="row-sub">· ${esc(ob.payee_name)}</span>` : ''}</div>
+             <div class="row-sub">Due ${due} · ${next}</div></div>
+        <div class="row-amt num">${rupees(it.amount_minor)}<small><span class="pill ${it.status}">${STATUS_TEXT[it.status]}</span></small></div>
+        <div class="row-actions">
+          ${isPaid ? `<button class="btn ghost small" data-act="undo" data-id="${it.obligation_id}">Undo</button>`
+                   : `<button class="btn paid-btn small" data-act="pay" data-id="${it.obligation_id}">Mark paid</button>`}
+          <button class="link-btn" data-act="edit" data-id="${it.obligation_id}">Edit</button>
+          <button class="link-btn" data-act="del" data-id="${it.obligation_id}" aria-label="Delete ${esc(it.label)}">Delete</button>
+        </div></div>`;
+    }).join('');
+  }).join('');
+
+  const nextFire = state.obligations.filter((o) => o.next_reminder).map((o) => new Date(o.next_reminder.at)).sort((a, b) => a - b)[0];
+  const inbox = state.notifications.length ? state.notifications.map((n) => `
+      <div class="notif ${n.status}">
+        <div class="notif-top"><span><span class="notif-app">Paydays</span> · ${n.channel ? esc(n.channel) : NOTIF_TEXT[n.status]}</span><span>${fmtShort(n.scheduled_for)}</span></div>
+        <div class="notif-msg">${n.message ? esc(n.message) : `${esc(n.label)} reminder (${n.offset_days === 0 ? 'due day' : n.offset_days + ' days before'}) – ${NOTIF_TEXT[n.status]}`}</div>
+        ${n.status !== 'sent' && n.message ? `<div class="notif-top" style="margin-top:4px">${NOTIF_TEXT[n.status]}</div>` : ''}
+      </div>`).join('')
+    : `<div class="empty" style="background:var(--card);border:1.5px solid var(--line);border-radius:16px">No reminders yet. Use time travel above to jump to the next one.</div>`;
+
+  const simLocal = `${simParts.y}-${String(simParts.m).padStart(2, '0')}-${String(simParts.d).padStart(2, '0')}T${simParts.hh}:${simParts.mm}`;
+
+  $('#app').innerHTML = `
+    <section class="month-head">
+      <div class="month-title">
+        <h1>${monthName}</h1><span class="year">${y}</span>
+        <div class="month-nav">
+          <button class="icon-btn" id="prev" aria-label="Previous month">‹</button>
+          <button class="icon-btn" id="next" aria-label="Next month">›</button>
+        </div>
+      </div>
+      <div class="totals num">
+        <div class="total"><b>${rupees(c.totals.due_minor)}</b><span>still to pay</span></div>
+        <div class="total"><b style="color:var(--leaf)">${rupees(c.totals.paid_minor)}</b><span>paid this month</span></div>
+      </div>
+    </section>
+
+    <section class="ribbon" aria-label="Due dates this month">
+      <div class="ribbon-grid" style="--days:${daysIn}">${ribbon}</div>
+      <div class="ribbon-legend">
+        <span><i class="dot" style="background:var(--marigold)"></i>Due</span>
+        <span><i class="dot" style="background:var(--leaf)"></i>Paid</span>
+        <span><i class="dot" style="background:var(--brick)"></i>Overdue</span>
+        ${todayDay ? '<span><i class="dot" style="background:var(--marigold-bg);border:1px solid var(--marigold)"></i>Simulated today</span>' : ''}
+      </div>
+    </section>
+
+    <div class="cols">
+      <section>
+        <div class="section-head">
+          <div><h2>Payments</h2><p class="hint">Reminders go out at ${state.user.remind_hour}:00 in ${esc(tz())}.</p></div>
+          <button class="btn" id="add">Add payment</button>
+        </div>
+        <div class="ledger">${ledgerRows || `<div class="empty">Nothing due in this month yet. Add your first payment to get reminders.</div>`}</div>
+      </section>
+
+      <aside>
+        <section class="panel" aria-labelledby="tt">
+          <h2 id="tt">Time travel</h2>
+          <p class="hint">Reminders only fire on their real dates. Jump the clock forward to run the real scheduler and worker for your account and see what gets sent.</p>
+          <div class="clock num">${fmtDateTime(state.simNow)}</div>
+          <div class="clock-sub">Simulated time${nextFire ? ` · next reminder ${fmtShort(nextFire.toISOString())}` : ''}</div>
+          <div class="panel-actions">
+            <button class="btn" id="jump" ${nextFire ? '' : 'disabled'}>Jump to next reminder</button>
+            <button class="btn ghost" id="plusday">+1 day</button>
+          </div>
+          <div class="panel-actions">
+            <label class="sr" for="when">Pick a date and time</label>
+            <input type="datetime-local" id="when" value="${simLocal}">
+            <button class="btn ghost" id="go">Go</button>
+          </div>
+          <div class="tick-log" id="ticklog" aria-live="polite"></div>
+        </section>
+
+        <section class="inbox">
+          <div class="section-head"><div><h2>Reminders sent</h2><p class="hint">What would arrive on your phone.</p></div></div>
+          ${inbox}
+        </section>
+      </aside>
+    </div>`;
+
+  $('#prev').onclick = () => { state.month = shiftMonth(state.month, -1); refresh(); };
+  $('#next').onclick = () => { state.month = shiftMonth(state.month, 1); refresh(); };
+  $('#add').onclick = () => openForm(null);
+  $('#jump').onclick = () => nextFire && travel(new Date(nextFire.getTime() + 60_000));
+  $('#plusday').onclick = () => travel(new Date(state.simNow.getTime() + 86_400_000));
+  $('#go').onclick = () => {
+    const v = $('#when').value; if (!v) return;
+    // datetime-local is in the browser's zone; demo users are created in the browser's zone too.
+    travel(new Date(v));
+  };
+  $('#app').querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => rowAction(b.dataset.act, b.dataset.id, b)));
+}
+
+async function travel(at) {
+  if (at < state.simNow) { toast('Time travel only goes forward. Reminders already sent stay sent.', true); return; }
+  const log = $('#ticklog'); log.textContent = 'Running scheduler and worker…';
+  document.querySelectorAll('.panel .btn').forEach((b) => (b.disabled = true));
+  try {
+    const r = await api('POST', '/v1/demo/tick', { at: at.toISOString() });
+    state.simNow = at; state.month = monthKey(at); localStorage.setItem('paydays.sim', at.toISOString());
+    await loadAll(); render();
+    const s = r.scheduler, w = r.worker;
+    const parts = [`${w.sent} sent`];
+    if (s.skippedPaid) parts.push(`${s.skippedPaid} skipped (already paid)`);
+    if (w.cancelled) parts.push(`${w.cancelled} cancelled`);
+    if (s.missed) parts.push(`${s.missed} too late, marked missed`);
+    $('#ticklog').textContent = `Ran at ${fmtShort(at.toISOString())}: ${parts.join(', ')}.`;
+  } catch (e) { toast(failMsg(e), true); log.textContent = ''; document.querySelectorAll('.panel .btn').forEach((b) => (b.disabled = false)); }
+}
+
+async function rowAction(act, id, btn) {
+  const item = state.cycles.items.find((i) => i.obligation_id === id);
+  try {
+    if (act === 'pay') {
+      btn.disabled = true;
+      await api('PUT', `/v1/obligations/${id}/cycles/${state.month}`, { status: 'paid' });
+      toast(`${item.label} marked paid for ${state.month}. Its remaining reminders this month are cancelled.`);
+    } else if (act === 'undo') {
+      btn.disabled = true;
+      await api('DELETE', `/v1/obligations/${id}/cycles/${state.month}`);
+      toast(`${item.label} is due again for ${state.month}.`);
+    } else if (act === 'del') {
+      if (!confirm(`Delete "${item.label}"? Its reminders will stop. Past history is kept.`)) return;
+      await api('DELETE', `/v1/obligations/${id}`);
+      toast(`${item.label} deleted.`);
+    } else if (act === 'edit') {
+      return openForm(state.obligations.find((o) => o.id === id));
+    }
+    await refresh();
+  } catch (e) { toast(failMsg(e), true); btn.disabled = false; }
+}
+
+// ---------- add / edit form ----------
+function openForm(ob) {
+  state.editing = ob;
+  const f = $('#form'); f.reset();
+  f.querySelectorAll('.err').forEach((e) => (e.textContent = ''));
+  f.querySelectorAll('.field').forEach((e) => e.classList.remove('invalid'));
+  $('#dlg-title').textContent = ob ? `Edit ${ob.label}` : 'Add a payment';
+  $('#dlg-save').textContent = ob ? 'Save changes' : 'Save payment';
+  const chosen = ob ? ob.remind_offsets : [3, 0];
+  $('#f-offsets').innerHTML = OFFSET_CHOICES.map((d) => `<label class="chip"><input type="checkbox" value="${d}" ${chosen.includes(d) ? 'checked' : ''}>${d === 0 ? 'On the day' : d === 1 ? '1 day before' : d + ' days before'}</label>`).join('');
+  if (ob) {
+    f.kind.value = ob.kind; f.label.value = ob.label; f.payee_name.value = ob.payee_name || '';
+    f.amount.value = ob.amount_minor / 100; f.due_day.value = ob.due_day;
+  }
+  $('#dlg').showModal();
+}
+$('#dlg-cancel').onclick = () => $('#dlg').close();
+$('#f-kind').onchange = (e) => { const l = $('#f-label'); if (!l.value) l.placeholder = KIND[e.target.value].name + (['rent', 'electricity', 'other'].includes(e.target.value) ? '' : ' salary'); };
+
+$('#form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  f.querySelectorAll('.err').forEach((e) => (e.textContent = ''));
+  f.querySelectorAll('.field').forEach((e) => e.classList.remove('invalid'));
+  const amountText = f.amount.value.replace(/[,₹\s]/g, '');
+  const body = {
+    kind: f.kind.value,
+    label: f.label.value.trim() || f.label.placeholder,
+    payee_name: f.payee_name.value.trim() || null,
+    // Rupees -> paise; non-numbers are sent as-is so the server's validation explains the problem.
+    amount_minor: amountText === '' ? undefined : (isFinite(+amountText) ? Math.round(+amountText * 100) : amountText),
+    due_day: f.due_day.value === '' ? undefined : Number(f.due_day.value),
+    remind_offsets: [...f.querySelectorAll('#f-offsets input:checked')].map((i) => +i.value),
+  };
+  const save = $('#dlg-save'); save.disabled = true;
+  try {
+    if (state.editing) {
+      await api('PATCH', `/v1/obligations/${state.editing.id}`, body, { 'if-match': String(state.editing.version) });
+      toast(`${body.label} saved.`);
+    } else {
+      await api('POST', '/v1/obligations', body, { 'idempotency-key': crypto.randomUUID() });
+      toast(`${body.label} added. You'll get a reminder before day ${body.due_day}.`);
+    }
+    $('#dlg').close(); await refresh();
+  } catch (e) {
+    const details = e.body?.error?.details;
+    if (Array.isArray(details)) {
+      for (const d of details) {
+        const slot = f.querySelector(`.err[data-for="${d.path.split('.')[0]}"]`);
+        if (slot) { slot.textContent = d.message; slot.closest('.field').classList.add('invalid'); }
+      }
+      if (!details.some((d) => f.querySelector(`.err[data-for="${d.path.split('.')[0]}"]`))) toast(failMsg(e), true);
+    } else if (e.body?.error?.code === 'VERSION_MISMATCH') {
+      toast('This payment was changed somewhere else. Reload and try again.', true);
+    } else toast(failMsg(e), true);
+  } finally { save.disabled = false; }
+};
+
+$('#reset').onclick = () => {
+  if (!confirm('Start over with a fresh demo household?')) return;
+  localStorage.removeItem('paydays.user'); localStorage.removeItem('paydays.sim'); Object.assign(state, { userId: null, user: null, cycles: null }); render();
+};
+
+// ---------- boot ----------
+(async () => {
+  const savedSim = new Date(localStorage.getItem('paydays.sim') || 0);
+  state.simNow = savedSim > new Date() && state.userId ? savedSim : new Date();
+  if (state.userId) {
+    try {
+      state.user = await api('GET', '/v1/me');
+      state.month = monthKey(state.simNow);
+      await loadAll();
+    } catch { localStorage.removeItem('paydays.user'); state.userId = null; }
+  }
+  render();
+})();
+</script>
+</body>
+</html>
