@@ -2,7 +2,11 @@
 
 **Problem:** remind people to pay their cook, cleaner, driver and dog-walker every month, and to pay rent and electricity. Do it for 1 million users.
 
-I've written up the design below and also built a working version (API, scheduler, worker, tests) in this repo. See `README.md` to run it.
+I've written up the design below and also built and deployed a working version.
+
+- **Live demo:** https://doppel-reminders.vercel.app (click "Try it with sample payments", then "Jump to next reminder")
+- **Code:** https://github.com/mukulkatewa/doppel_assignement
+- **Architecture diagram:** `docs/architecture.excalidraw` (open at excalidraw.com)
 
 ---
 
@@ -278,6 +282,12 @@ The `request_id` is returned on every error and is present in every log line, so
 - Scheduler with `SKIP LOCKED`, idempotent enqueue, paid-month skip, stale → `missed`
 - Worker with leases, re-check at send time, channel fallback, exponential backoff, dead-lettering
 - Pure date maths with tests for month-end clamping, leap years, previous-month offsets, DST and no-double-fire
+
+**How the live demo runs (Vercel):**
+- The same Fastify app is deployed as a Vercel Function; the UI (`public/index.html`) is served from the CDN.
+- Postgres is Neon (via the Vercel Marketplace), using the pooled connection string.
+- **Vercel Schedules** invokes a private function (`api/tick.ts`) every 15 minutes that runs one scheduler pass and drains the worker queue. In production at 1M users this would be a long-running scheduler + SQS + autoscaled workers, as described above. The code paths are identical; only the trigger differs.
+- **Time travel:** nobody reviewing this will wait until the 1st, so demo accounts get a `POST /v1/demo/tick` that runs the real scheduler and worker at a simulated time, **scoped to that one user**, so it can't affect anyone else's reminders.
 
 **Stubbed or not done (and what I'd do next):**
 1. Auth is an `X-User-Id` header. Next: OTP → JWT.
